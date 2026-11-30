@@ -38,7 +38,7 @@ RED = (245, 77, 85)
 MODEL_PATH = os.path.join(
     os.path.dirname(__file__),
     "models",
-    "mini_quoridor_rl_best.pth"
+    "mini_quoridor_rl_v3_last.pth"
 )
 
 
