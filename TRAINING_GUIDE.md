@@ -98,3 +98,52 @@ A best checkpoint chosen from 20-game evaluations may not beat the supervised
 baseline in 100-game tests, because evaluation is noisy; inspect full results.
 This is an experimental baseline, not a guaranteed improvement. Training
 runs locally after pulling these changes; the GitHub update does not execute it.
+
+## Phase 4 — Reinforcement-learning-only continuation (current)
+
+After the RL best checkpoint achieved 80% (seed 123, 100 games) and 73.5%
+(seed 456, 200 games) vs heuristic, keep improving **that checkpoint**.
+The earlier supervised weights are no longer used in normal game play or
+as the default training starting point; they can be kept as an optional backup.
+
+**Important:** Pull the updated code, and make sure the locally trained
+`models/mini_quoridor_rl_best.pth` file is still present. Model weights are
+not stored on GitHub.
+
+```bash
+python main.py
+```
+
+Press **3** for the best RL model.
+
+To continue training from the existing RL model:
+
+```bash
+python train.py --episodes 1000
+```
+
+Defaults:
+- Input: `models/mini_quoridor_rl_best.pth` (the best RL model already trained)
+- Frozen opponent: an unchanging copy of **this same RL checkpoint**
+- Output best: `models/mini_quoridor_rl_v2_best.pth`
+- Output last: `models/mini_quoridor_rl_v2_last.pth`
+- Existing `models/mini_quoridor_rl_best.pth` is **not overwritten**.
+- Same network shape, relative shortest-path reward, opponent mixture, and
+  periodic heuristic evaluation as Phase 3.
+- This is a *new experiment*, not a guaranteed improvement.
+
+Independent comparison:
+
+```bash
+python evaluate.py --model models/mini_quoridor_rl_best.pth --games 200 --opponent heuristic --seed 456
+python evaluate.py --model models/mini_quoridor_rl_v2_best.pth --games 200 --opponent heuristic --seed 456
+```
+
+Check *first-player and second-player* results; the old best model won
+47% as P0 and 100% as P1 on this seed. Only adopt v2 if its independent
+evaluation is better, particularly on P0, without a material P1 regression.
+If you adopt it, you can explicitly point `main.py` to the v2 checkpoint
+or run a new training round using `--init models/mini_quoridor_rl_v2_best.pth`.
+
+Historical Phase 2 and 3 instructions above are retained for reproducibility;
+use this Phase 4 workflow for ongoing development.
