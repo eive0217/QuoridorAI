@@ -449,7 +449,7 @@ def main():
         text("YOU" if human_side == 1 else "AI", 149, 116, label_font)
         top_info = (f"SECOND  |  WALLS: {state.remaining[1]}"
                     if human_side == 1 else
-                    f"AI  |  SECOND  |  WALLS: {state.remaining[1]}")
+                    f"SECOND  |  WALLS: {state.remaining[1]}")
         text(top_info, 211, 119, info_font)
 
         # --------------------
