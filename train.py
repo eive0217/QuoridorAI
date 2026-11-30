@@ -1,11 +1,11 @@
 """Stable-ish Mini Quoridor REINFORCE experiment with checkpoint selection.
 
 Keeps the 84 -> 64 -> 64 -> 57 policy. Uses opponent-distance shaping,
-a mixture of self-play / frozen supervised / heuristic opponents, periodic
+a mixture of self-play / frozen starting-policy / heuristic opponents, periodic
 held-out matches, and saves the best evaluated checkpoint.
 
 Example:
- python train.py --init models/mini_quoridor.pth --episodes 1000
+ python train.py --episodes 1000
 """
 import argparse
 import random
@@ -71,6 +71,8 @@ def train(episodes, init, best_path, last_path, lr, seed, eval_every, eval_games
     if episodes <= 0 or eval_every <= 0 or eval_games < 2 or max_turns <= 0:
         raise ValueError("Invalid training/evaluation counts")
 
+    if init and (Path(init).resolve() == Path(best_path).resolve() or Path(init).resolve() == Path(last_path).resolve()):
+        raise ValueError("Training outputs must not overwrite --init checkpoint")
     random.seed(seed)
     torch.manual_seed(seed)
     model = PolicyNetwork()
@@ -79,7 +81,7 @@ def train(episodes, init, best_path, last_path, lr, seed, eval_every, eval_games
         weights = torch.load(init, map_location="cpu", weights_only=True)
         model.load_state_dict(weights)
         frozen.load_state_dict(weights)
-        print(f"Starting from supervised model: {init}", flush=True)
+        print(f"Continuing reinforcement learning from: {init}", flush=True)
     else:
         frozen.load_state_dict(model.state_dict())
         print("WARNING: no --init; starting from random weights", flush=True)
@@ -183,9 +185,9 @@ def train(episodes, init, best_path, last_path, lr, seed, eval_every, eval_games
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--episodes", type=int, default=1000)
-    parser.add_argument("--init", default="models/mini_quoridor.pth")
-    parser.add_argument("--best", default="models/mini_quoridor_rl_best.pth")
-    parser.add_argument("--last", default="models/mini_quoridor_rl_last.pth")
+    parser.add_argument("--init", default="models/mini_quoridor_rl_best.pth")
+    parser.add_argument("--best", default="models/mini_quoridor_rl_v2_best.pth")
+    parser.add_argument("--last", default="models/mini_quoridor_rl_v2_last.pth")
     parser.add_argument("--lr", type=float, default=0.0001)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--eval-every", type=int, default=200)
