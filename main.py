@@ -371,9 +371,9 @@ def main():
                 action = heuristic_action(state)
 
             elif ai_kind == "hybrid" and neural is not None:
-                # Hybrid second-player strategy: trained RL policy.
-                from neural_net import choose_neural_action
-                action = choose_neural_action(neural, state)
+                # Hybrid second-player strategy: RL policy + distance lookahead.
+                from lookahead import choose_lookahead_action
+                action = choose_lookahead_action(state, neural)
 
             else:
                 action = heuristic_action(state)
