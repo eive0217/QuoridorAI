@@ -159,6 +159,7 @@ def main():
 
     ai_kind = "heuristic"
     neural = None
+    human_side = 0  # P0 moves first (blue); P1 moves second (red).
 
     status = "YOUR TURN - SELECT A MOVE OR WALL"
 
@@ -203,7 +204,13 @@ def main():
         state = GameState()
         wall_mode = False
 
-        status = "YOUR TURN - SELECT A MOVE OR WALL"
+        status = ("YOUR TURN - SELECT A MOVE OR WALL" if human_side == 0
+                  else "AI IS MOVING FIRST")
+
+    def select_side(side):
+        nonlocal human_side
+        human_side = side
+        reset()
 
     # --------------------
     # LOAD NEURAL AI
@@ -221,7 +228,7 @@ def main():
             from neural_net import load_model
 
             neural = load_model(MODEL_PATH)
-            ai_kind = "neural"
+            ai_kind = "hybrid"
 
             reset()
 
@@ -255,6 +262,12 @@ def main():
 
                 elif event.key == pygame.K_r:
                     reset()
+
+                elif event.key == pygame.K_f:
+                    select_side(0)  # human first
+
+                elif event.key == pygame.K_s:
+                    select_side(1)  # human second
 
                 elif event.key == pygame.K_m:
                     wall_mode = not wall_mode
@@ -298,7 +311,7 @@ def main():
                     continue
 
                 if (
-                    state.turn != 0
+                    state.turn != human_side
                     or state.winner is not None
                 ):
                     continue
@@ -336,7 +349,8 @@ def main():
                             break
 
                 if action is not None:
-                    if ai_kind == "heuristic" and completed_count() < DATA_TARGET:
+                    if (ai_kind == "heuristic" and human_side == 0
+                            and completed_count() < DATA_TARGET):
                         recorder.record(state, action)  # BEFORE the state changes
                     state = apply_action(state, action)
 
@@ -345,24 +359,21 @@ def main():
         # --------------------
 
         if (
-            state.turn == 1
+            state.turn != human_side
             and state.winner is None
         ):
 
             if ai_kind == "random":
                 action = random_action(state)
 
-            elif (
-                ai_kind == "neural"
-                and neural is not None
-            ):
+            elif ai_kind == "hybrid" and state.turn == 0:
+                # Hybrid first-player strategy: heuristic.
+                action = heuristic_action(state)
 
+            elif ai_kind == "hybrid" and neural is not None:
+                # Hybrid second-player strategy: trained RL policy.
                 from neural_net import choose_neural_action
-
-                action = choose_neural_action(
-                    neural,
-                    state
-                )
+                action = choose_neural_action(neural, state)
 
             else:
                 action = heuristic_action(state)
@@ -373,7 +384,8 @@ def main():
 
         # Save each completed human-vs-heuristic game exactly once.
         # Unfinished games, random games, and neural games are excluded.
-        if state.winner is not None and ai_kind == "heuristic":
+        if (state.winner is not None and ai_kind == "heuristic"
+                and human_side == 0):
             if recorder.finish(state):
                 saved_this_game = True
 
@@ -415,7 +427,7 @@ def main():
         )
 
         text(
-            "M: move/wall   H/V: wall direction   R: reset   1/2/3: AI level",
+            "F: YOU FIRST   S: YOU SECOND   R: RESET   1/2/3: RANDOM/HEURISTIC/HYBRID",
             WIDTH // 2,
             85,
             tiny_font,
@@ -435,26 +447,12 @@ def main():
         # AI INFORMATION
         # --------------------
 
-        pygame.draw.circle(
-            screen,
-            RED,
-            (167, 126),
-            9
-        )
-
-        text(
-            "AI",
-            184,
-            116,
-            label_font
-        )
-
-        text(
-            f"{ai_kind.upper()}  |  WALLS: {state.remaining[1]}  |  DATA: {min(completed_count(), DATA_TARGET)}/{DATA_TARGET}",
-            229,
-            119,
-            info_font
-        )
+        pygame.draw.circle(screen, RED, (132, 126), 9)
+        text("YOU" if human_side == 1 else "AI", 149, 116, label_font)
+        top_info = (f"SECOND  |  WALLS: {state.remaining[1]}"
+                    if human_side == 1 else
+                    f"{ai_kind.upper()}  |  SECOND  |  WALLS: {state.remaining[1]}")
+        text(top_info, 211, 119, info_font)
 
         # --------------------
         # BOARD
@@ -476,7 +474,7 @@ def main():
         # --------------------
 
         if (
-            state.turn == 0
+            state.turn == human_side
             and state.winner is None
             and not wall_mode
         ):
@@ -508,7 +506,7 @@ def main():
 
         if (
             wall_mode
-            and state.turn == 0
+            and state.turn == human_side
             and state.winner is None
         ):
 
@@ -581,26 +579,12 @@ def main():
         # PLAYER INFORMATION
         # --------------------
 
-        pygame.draw.circle(
-            screen,
-            BLUE,
-            (168, 485),
-            9
-        )
-
-        text(
-            "YOU",
-            185,
-            475,
-            label_font
-        )
-
-        text(
-            f"WALLS: {state.remaining[0]}",
-            245,
-            478,
-            info_font
-        )
+        pygame.draw.circle(screen, BLUE, (132, 485), 9)
+        text("YOU" if human_side == 0 else "AI", 149, 475, label_font)
+        bottom_info = (f"FIRST  |  WALLS: {state.remaining[0]}"
+                       if human_side == 0 else
+                       f"{ai_kind.upper()}  |  FIRST  |  WALLS: {state.remaining[0]}")
+        text(bottom_info, 211, 478, info_font)
 
         # --------------------
         # CONTROL BUTTONS
@@ -650,10 +634,12 @@ def main():
 
         if state.winner is not None:
 
-            if state.winner == 0:
-                message = "YOU WIN! GAME SAVED - PRESS R" if saved_this_game else "YOU WIN! PRESS R TO RESTART"
+            if state.winner == human_side:
+                message = ("YOU WIN! GAME SAVED - PRESS R" if saved_this_game
+                           else "YOU WIN! PRESS R TO RESTART")
             else:
-                message = "AI WINS! GAME SAVED - PRESS R" if ai_kind == "heuristic" and completed_count() <= DATA_TARGET else "AI WINS! PRESS R TO RESTART"
+                message = ("AI WINS! GAME SAVED - PRESS R" if saved_this_game
+                           else "AI WINS! PRESS R TO RESTART")
 
         else:
             message = status
