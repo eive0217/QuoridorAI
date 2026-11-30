@@ -49,7 +49,7 @@ def evaluate(path: str, games: int, opponent: str, seed: int = 123, max_turns: i
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--model", default="models/mini_quoridor.pth")
+    p.add_argument("--model", default="models/mini_quoridor_rl_best.pth")
     p.add_argument("--games", type=int, default=100)
     p.add_argument("--opponent", choices=["random", "heuristic"], default="random")
     p.add_argument("--seed", type=int, default=123)
