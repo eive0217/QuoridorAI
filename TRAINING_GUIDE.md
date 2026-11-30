@@ -59,3 +59,42 @@ The self-play model is saved separately as `models/mini_quoridor_rl.pth` to pres
 - `main.py`: Pygame UI (press **3** for `models/mini_quoridor.pth`).
 
 Note: Training runs on your own computer. Pushing source code to GitHub does **not** train or upload the resulting `.pth` model. The `models/*.pth` pattern is gitignored.
+
+## Phase 3 — Improved REINFORCE experiment
+
+The earlier 1,000-episode REINFORCE run reduced win rate against heuristic
+from 50% to 38%. This version keeps the 84 → 64 → 64 → 57 network and changes
+only the training/evaluation strategy.
+
+Run:
+
+```bash
+python train.py --init models/mini_quoridor.pth --episodes 1000
+```
+
+- Relative route reward: reducing own shortest distance **and** increasing
+  opponent's shortest distance are both useful, with clipping.
+- Training opponents: self-play 40%, **frozen supervised model** 35%,
+  heuristic 25%. The frozen model's weights do not change during training.
+- Learning rate is 0.0001; optimizer is Adam.
+- Evaluation every 200 episodes (20 games vs heuristic, alternating sides).
+- The initial supervised model is also evaluated and copied to the best
+  checkpoint. A new best is saved **only if the evaluation score improves**.
+- `models/mini_quoridor_rl_best.pth` = best evaluated model.
+- `models/mini_quoridor_rl_last.pth` = weights at last training episode.
+- `models/mini_quoridor.pth` = original supervised model, unchanged.
+- The old `mini_quoridor_rl.pth` from the previous experiment is untouched.
+
+Compare with a larger evaluation (same opponent and seed):
+
+```bash
+python evaluate.py --model models/mini_quoridor.pth --games 100 --opponent heuristic
+python evaluate.py --model models/mini_quoridor_rl_best.pth --games 100 --opponent heuristic
+python evaluate.py --model models/mini_quoridor_rl_last.pth --games 100 --opponent heuristic
+```
+
+The evaluation now prints first/second player win rates and game progress.
+A best checkpoint chosen from 20-game evaluations may not beat the supervised
+baseline in 100-game tests, because evaluation is noisy; inspect full results.
+This is an experimental baseline, not a guaranteed improvement. Training
+runs locally after pulling these changes; the GitHub update does not execute it.
