@@ -372,8 +372,16 @@ def main():
 
             elif ai_kind == "hybrid" and neural is not None:
                 # Hybrid second-player strategy: RL policy + distance lookahead.
-                from lookahead import choose_lookahead_action
-                action = choose_lookahead_action(state, neural)
+                from lookahead import analyze_actions
+                chosen = analyze_actions(state, neural)[0]
+                action = chosen.action
+                print(
+                    f"[LOOKAHEAD] action={action} "
+                    f"my route {chosen.own_before}->{chosen.own_after} "
+                    f"opponent route {chosen.opponent_before}->{chosen.opponent_after} "
+                    f"score={chosen.total_score:.2f}",
+                    flush=True,
+                )
 
             else:
                 action = heuristic_action(state)
