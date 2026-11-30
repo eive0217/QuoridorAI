@@ -14,13 +14,17 @@ from torch.distributions import Categorical
 
 from game import GameState, apply_action, shortest_distance
 from neural_net import PolicyNetwork, masked_logits
+from data_collection import canonical_action
 from agents import heuristic_action
 
 
-def train(episodes: int, save_path: str, learning_rate: float, seed: int):
+def train(episodes: int, save_path: str, learning_rate: float, seed: int, init_path: str = None):
     random.seed(seed)
     torch.manual_seed(seed)
     model = PolicyNetwork()
+    if init_path:
+        model.load_state_dict(torch.load(init_path, map_location='cpu', weights_only=True))
+        print(f'Continuing reinforcement learning from: {init_path}')
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     recent_wins = deque(maxlen=100)
     max_turns = 150  # Draw cap to prevent looping forever
@@ -43,7 +47,7 @@ def train(episodes: int, save_path: str, learning_rate: float, seed: int):
             else:
                 distribution = Categorical(logits=masked_logits(model, state))
                 selection = distribution.sample()
-                action = int(selection.item())
+                action = canonical_action(int(selection.item()), state.turn)
                 logprob = distribution.log_prob(selection)
                 entropy = distribution.entropy()
             next_state = apply_action(state, action)
@@ -101,8 +105,9 @@ def train(episodes: int, save_path: str, learning_rate: float, seed: int):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--episodes', type=int, default=3000)
-    parser.add_argument('--save', type=str, default='models/mini_quoridor.pth')
+    parser.add_argument('--save', type=str, default='models/mini_quoridor_rl.pth')
     parser.add_argument('--lr', type=float, default=0.0003)
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--init', default=None, help='Optional supervised checkpoint to fine-tune')
     args = parser.parse_args()
-    train(args.episodes, args.save, args.lr, args.seed)
+    train(args.episodes, args.save, args.lr, args.seed, args.init)
