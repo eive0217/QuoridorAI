@@ -147,3 +147,26 @@ or run a new training round using `--init models/mini_quoridor_rl_v2_best.pth`.
 
 Historical Phase 2 and 3 instructions above are retained for reproducibility;
 use this Phase 4 workflow for ongoing development.
+
+## Phase 5 — Human side selection + hybrid opponent
+
+Pull the latest code, then launch `python main.py`. The human can pick either side:
+
+- **F**: human plays first (blue, bottom, P0). In hybrid mode the AI is
+  second (red, top, P1) and uses the saved RL policy.
+- **S**: human plays second (red, top, P1). In hybrid mode the AI plays
+  first (blue, bottom, P0) and uses the deterministic-rule-style heuristic.
+- **3**: choose hybrid AI (requires local
+  `models/mini_quoridor_rl_best.pth`); **1**: random; **2**: heuristic.
+- **R**: reset the game with the same selected AI and side.
+- **M**: move/wall toggle; **H/V**: wall orientation, or use on-screen buttons.
+
+The board is not rotated. Blue P0 always starts on bottom and moves up;
+red P1 starts on top and moves down. The labels YOU/AI track selected side.
+Switching sides or AI modes resets the current match. The old human-play
+data logger is enabled only for human P0 vs heuristic, respecting the
+original 30-game dataset cap.
+
+This hybrid switch changes *which algorithm chooses AI actions*, not how
+the RL model is trained. When the human is first, RL controls the AI;
+when the human is second, heuristic controls the AI.
