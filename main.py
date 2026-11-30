@@ -157,7 +157,7 @@ def main():
     wall_mode = False
     orientation = "h"
 
-    ai_kind = "hybrid"  # Fixed game mode: P0 heuristic, P1 RL + lookahead.
+    ai_kind = "AI"  # P0 heuristic, P1 RL + lookahead.
     neural = None
     human_side = 0  # P0 moves first (blue); P1 moves second (red).
 
@@ -449,7 +449,7 @@ def main():
         text("YOU" if human_side == 1 else "AI", 149, 116, label_font)
         top_info = (f"SECOND  |  WALLS: {state.remaining[1]}"
                     if human_side == 1 else
-                    f"{ai_kind.upper()}  |  SECOND  |  WALLS: {state.remaining[1]}")
+                    f"AI  |  SECOND  |  WALLS: {state.remaining[1]}")
         text(top_info, 211, 119, info_font)
 
         # --------------------
@@ -581,7 +581,7 @@ def main():
         text("YOU" if human_side == 0 else "AI", 149, 475, label_font)
         bottom_info = (f"FIRST  |  WALLS: {state.remaining[0]}"
                        if human_side == 0 else
-                       f"{ai_kind.upper()}  |  FIRST  |  WALLS: {state.remaining[0]}")
+                       f"AI  |  FIRST  |  WALLS: {state.remaining[0]}")
         text(bottom_info, 211, 478, info_font)
 
         # --------------------
