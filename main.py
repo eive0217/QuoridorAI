@@ -38,7 +38,7 @@ RED = (245, 77, 85)
 MODEL_PATH = os.path.join(
     os.path.dirname(__file__),
     "models",
-    "mini_quoridor.pth"
+    "mini_quoridor_rl_best.pth"
 )
 
 
@@ -214,7 +214,7 @@ def main():
         nonlocal ai_kind, neural, status
 
         if not os.path.exists(MODEL_PATH):
-            status = "NO MODEL FOUND - RUN TRAIN.PY FIRST"
+            status = "NO RL MODEL FOUND - CHECK MODELS FOLDER"
             return
 
         try:
