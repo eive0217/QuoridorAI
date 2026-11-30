@@ -197,3 +197,37 @@ For a stronger emphasis on blocking, try an **independent** experiment with
 A higher reward does not guarantee a stronger policy; use held-out
 evaluations and human games. `main.py` still loads
 `models/mini_quoridor_rl_best.pth` unless explicitly changed.
+
+## Phase 7 — Distance-aware decisions at play time
+
+Added `lookahead.py`. When Hybrid AI plays as P1 in `main.py`
+(it is the **second** player, so press **F** to be the human P0), it now:
+1. Enumerates all **legal** moves and walls.
+2. Applies each move on a copy of the board.
+3. Calculates own and opponent shortest-path changes with BFS, respecting walls.
+4. Scores own progress and opponent obstruction, slightly penalizing walls spent
+   and using the trained RL policy only as a small tie breaker.
+5. For the four most promising candidates, evaluates **all immediate legal
+   opponent replies** and selects the safest resulting position.
+
+This is inference-time planning; it does **not** retrain or overwrite the RL
+weights and can take noticeably longer per turn than plain model inference.
+The first-player Hybrid AI remains heuristic, as previously requested.
+
+After pulling the code, check the planner on both player sides:
+
+```bash
+python test_lookahead.py
+```
+
+Compare neural-only decisions vs neural+lookahead on the SAME model:
+
+```bash
+python evaluate.py --model models/mini_quoridor_rl_v3_last.pth --games 50 --opponent heuristic --seed 456
+python evaluate.py --model models/mini_quoridor_rl_v3_last.pth --games 50 --opponent heuristic --seed 456 --planner
+```
+
+`--planner` is optional and off by default, so historical evaluations are
+comparable. Planners may help with the route objective but cannot guarantee
+a higher win rate; shortest-route calculations ignore pawn occupation when
+evaluating distances (the game move generator still enforces pawn moves).
