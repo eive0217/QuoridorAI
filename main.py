@@ -6,7 +6,7 @@ from game import (
     GameState, SIZE, apply_action,
     legal_pawn_moves, can_place_wall, wall_action
 )
-from agents import heuristic_action, random_action
+from agents import heuristic_action
 from data_collection import HumanGameRecorder, completed_count
 
 
@@ -130,24 +130,24 @@ def main():
 
     clock = pygame.time.Clock()
 
-    # Arial font with antialiasing
+    # Render glyphs at 2x their display size and downsample smoothly.
+    # This improves small-text edge quality while keeping the 600x600 layout.
+    TEXT_SCALE = 2
     arial = pygame.font.match_font("arial")
-
     if not arial:
-        print("WARNING: Arial is not installed.")
+        print("WARNING: Arial not found; using Pygame's default font.")
 
     def font(size, bold=False):
-        if bold:
-            return pygame.font.SysFont(
-                "arial", size, bold=True
-            )
-        return pygame.font.Font(arial, size)
+        face = pygame.font.Font(arial, size * TEXT_SCALE)
+        face.set_bold(bold)
+        return face
 
     title_font = font(25, True)
     label_font = font(17, True)
     body_font = font(15)
     info_font = font(14)
     tiny_font = font(13)
+    text_cache = {}
 
     state = GameState()
     recorder = HumanGameRecorder()
@@ -157,7 +157,7 @@ def main():
     wall_mode = False
     orientation = "h"
 
-    ai_kind = "heuristic"
+    ai_kind = "hybrid"  # Fixed game mode: P0 heuristic, P1 RL + lookahead.
     neural = None
     human_side = 0  # P0 moves first (blue); P1 moves second (red).
 
@@ -176,11 +176,14 @@ def main():
         center=False
     ):
 
-        surface = face.render(
-            str(message),
-            True,
-            color
-        )
+        key = (str(message), id(face), color)
+        surface = text_cache.get(key)
+        if surface is None:
+            hi_res = face.render(str(message), True, color)
+            logical_size = (max(1, round(hi_res.get_width() / TEXT_SCALE)),
+                            max(1, round(hi_res.get_height() / TEXT_SCALE)))
+            surface = pygame.transform.smoothscale(hi_res, logical_size)
+            text_cache[key] = surface
 
         rect = surface.get_rect()
 
@@ -218,7 +221,7 @@ def main():
 
     def load_neural():
 
-        nonlocal ai_kind, neural, status
+        nonlocal neural, status
 
         if not os.path.exists(MODEL_PATH):
             status = "NO RL MODEL FOUND - CHECK MODELS FOLDER"
@@ -228,8 +231,6 @@ def main():
             from neural_net import load_model
 
             neural = load_model(MODEL_PATH)
-            ai_kind = "hybrid"
-
             reset()
 
         except Exception as exc:
@@ -237,6 +238,9 @@ def main():
                 "COULD NOT LOAD MODEL: "
                 + str(exc)[:40]
             )
+
+    # Hybrid is active immediately; no AI-mode selection required.
+    load_neural()
 
     # --------------------
     # GAME LOOP
@@ -263,14 +267,14 @@ def main():
                 elif event.key == pygame.K_r:
                     reset()
 
-                elif event.key == pygame.K_f:
+                elif event.key == pygame.K_1:
                     select_side(0)  # human first
 
-                elif event.key == pygame.K_s:
+                elif event.key == pygame.K_2:
                     select_side(1)  # human second
 
                 elif event.key == pygame.K_m:
-                    wall_mode = not wall_mode
+                    wall_mode = False
 
                 elif event.key == pygame.K_h:
                     wall_mode = True
@@ -279,17 +283,6 @@ def main():
                 elif event.key == pygame.K_v:
                     wall_mode = True
                     orientation = "v"
-
-                elif event.key == pygame.K_1:
-                    ai_kind = "random"
-                    reset()
-
-                elif event.key == pygame.K_2:
-                    ai_kind = "heuristic"
-                    reset()
-
-                elif event.key == pygame.K_3:
-                    load_neural()
 
             elif (
                 event.type == pygame.MOUSEBUTTONDOWN
@@ -363,14 +356,11 @@ def main():
             and state.winner is None
         ):
 
-            if ai_kind == "random":
-                action = random_action(state)
-
-            elif ai_kind == "hybrid" and state.turn == 0:
+            if state.turn == 0:
                 # Hybrid first-player strategy: heuristic.
                 action = heuristic_action(state)
 
-            elif ai_kind == "hybrid" and neural is not None:
+            elif neural is not None:
                 # Hybrid second-player strategy: RL policy + distance lookahead.
                 from lookahead import analyze_actions
                 chosen = analyze_actions(state, neural)[0]
@@ -435,7 +425,7 @@ def main():
         )
 
         text(
-            "F: FIRST   S: SECOND   R: RESET   1: RANDOM   2: HEURISTIC   3: HYBRID",
+            "1: PLAY FIRST   2: PLAY SECOND   R: RESET   M: MOVE   H/V: WALL",
             WIDTH // 2,
             85,
             tiny_font,
@@ -614,9 +604,9 @@ def main():
             )
 
             label = {
-                "move": "MOVE",
-                "h": "WALL H",
-                "v": "WALL V"
+                "move": "Move - M",
+                "h": "Wall H - H",
+                "v": "Wall V - V"
             }[name]
 
             text(
