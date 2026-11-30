@@ -427,7 +427,7 @@ def main():
         )
 
         text(
-            "F: YOU FIRST   S: YOU SECOND   R: RESET   1/2/3: RANDOM/HEURISTIC/HYBRID",
+            "F: FIRST   S: SECOND   R: RESET   1: RANDOM   2: HEURISTIC   3: HYBRID",
             WIDTH // 2,
             85,
             tiny_font,
