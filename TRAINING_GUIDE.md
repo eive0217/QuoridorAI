@@ -231,3 +231,23 @@ python evaluate.py --model models/mini_quoridor_rl_v3_last.pth --games 50 --oppo
 comparable. Planners may help with the route objective but cannot guarantee
 a higher win rate; shortest-route calculations ignore pawn occupation when
 evaluating distances (the game move generator still enforces pawn moves).
+
+## Final UI controls (updated)
+
+The Pygame application now launches **Hybrid AI automatically**; the old
+Random / Heuristic / Hybrid mode switching keys (1/2/3) have been removed.
+
+- Press **1** to play first (human blue P0, AI red P1 using RL + lookahead).
+- Press **2** to play second (human red P1, AI blue P0 using heuristic).
+- Press **R** to restart with the same side.
+- Press **M** to enter Move mode; **H** to place horizontal walls;
+  **V** to place vertical walls.
+- The three clickable bottom buttons display
+  **Move - M**, **Wall H - H**, and **Wall V - V**.
+- Text is rasterized at 2x font size then smoothly downscaled to the
+  original UI dimensions; quality depends on platform display scaling.
+- The RL checkpoint used in the current game is
+  `models/mini_quoridor_rl_v3_last.pth`; keep this file in the local
+  `models` folder, because checkpoints are not committed to GitHub.
+
+Earlier key descriptions above are historical, not current.
