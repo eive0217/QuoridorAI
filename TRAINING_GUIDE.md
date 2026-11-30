@@ -170,3 +170,30 @@ original 30-game dataset cap.
 This hybrid switch changes *which algorithm chooses AI actions*, not how
 the RL model is trained. When the human is first, RL controls the AI;
 when the human is second, heuristic controls the AI.
+
+## Phase 6 — Explicit own-route and opponent-route rewards
+
+`train.py` now assigns independently configurable rewards for:
+- `own_gain = distance_before_me - distance_after_me` (positive if my route gets shorter)
+- `foe_delay = distance_after_opponent - distance_before_opponent` (positive if their route gets longer)
+
+The default per-action shaping is `0.04 * clip(own_gain, -3, 3) + 0.04 * clip(foe_delay, -3, 3) - 0.002`.
+The win bonus remains +1; losing players receive -1 on their final recorded action.
+These use BFS shortest route lengths respecting walls, not straight-line distances.
+No change to the 84→64→64→57 policy network or saved checkpoint format.
+
+After Git Pull, continue from your preferred existing RL checkpoint (here the
+original `mini_quoridor_rl_best.pth`) into **new V3 files**:
+
+```bash
+python train.py --init models/mini_quoridor_rl_best.pth --episodes 1000 --own-weight 0.04 --opponent-weight 0.04
+python evaluate.py --model models/mini_quoridor_rl_v3_best.pth --games 200 --opponent heuristic --seed 456
+```
+
+Outputs are `models/mini_quoridor_rl_v3_best.pth` and
+`models/mini_quoridor_rl_v3_last.pth`. The input model stays untouched.
+For a stronger emphasis on blocking, try an **independent** experiment with
+`--opponent-weight 0.06` and distinct `--best` / `--last` output paths.
+A higher reward does not guarantee a stronger policy; use held-out
+evaluations and human games. `main.py` still loads
+`models/mini_quoridor_rl_best.pth` unless explicitly changed.
