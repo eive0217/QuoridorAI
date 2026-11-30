@@ -65,11 +65,13 @@ def checkpoint(model, destination):
 
 
 def train(episodes, init, best_path, last_path, lr, seed, eval_every, eval_games,
-          frozen_prob, heuristic_prob, max_turns):
+          frozen_prob, heuristic_prob, max_turns, own_weight, opponent_weight):
     if frozen_prob < 0 or heuristic_prob < 0 or frozen_prob + heuristic_prob > 1:
         raise ValueError("Opponent probabilities must be >=0 and sum to <=1")
     if episodes <= 0 or eval_every <= 0 or eval_games < 2 or max_turns <= 0:
         raise ValueError("Invalid training/evaluation counts")
+    if own_weight < 0 or opponent_weight < 0:
+        raise ValueError("Distance reward weights must be nonnegative")
 
     if init and (Path(init).resolve() == Path(best_path).resolve() or Path(init).resolve() == Path(last_path).resolve()):
         raise ValueError("Training outputs must not overwrite --init checkpoint")
@@ -89,6 +91,7 @@ def train(episodes, init, best_path, last_path, lr, seed, eval_every, eval_games
     for param in frozen.parameters():
         param.requires_grad_(False)
 
+    print(f"Route shaping weights: own={own_weight}, opponent={opponent_weight}", flush=True)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     baseline = play_evaluation(model, games=eval_games)
     best_score = baseline["score"]
@@ -128,11 +131,15 @@ def train(episodes, init, best_path, last_path, lr, seed, eval_every, eval_games
             own_after = shortest_distance(next_state, who)
             foe_after = shortest_distance(next_state, 1 - who)
 
-            # Reward for improving relative shortest-path position.
+            # Separate incentives: shorten our own route and lengthen the opponent route.
+            # Distances are shortest legal wall-respecting paths, not Euclidean distances.
+            # A positive own_gain means we moved closer to our goal.
+            # A positive foe_delay means the opponent now needs more steps.
             own_gain = own_before - own_after
             foe_delay = foe_after - foe_before
-            shaping = 0.03 * max(-3, min(3, own_gain + foe_delay))
-            reward = shaping - 0.002
+            own_bonus = own_weight * max(-3, min(3, own_gain))
+            block_bonus = opponent_weight * max(-3, min(3, foe_delay))
+            reward = own_bonus + block_bonus - 0.002
             if next_state.winner == who:
                 reward += 1.0
             trajectories[who].append((logprob, entropy, reward))
@@ -186,8 +193,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--episodes", type=int, default=1000)
     parser.add_argument("--init", default="models/mini_quoridor_rl_best.pth")
-    parser.add_argument("--best", default="models/mini_quoridor_rl_v2_best.pth")
-    parser.add_argument("--last", default="models/mini_quoridor_rl_v2_last.pth")
+    parser.add_argument("--best", default="models/mini_quoridor_rl_v3_best.pth")
+    parser.add_argument("--last", default="models/mini_quoridor_rl_v3_last.pth")
     parser.add_argument("--lr", type=float, default=0.0001)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--eval-every", type=int, default=200)
@@ -195,7 +202,12 @@ if __name__ == "__main__":
     parser.add_argument("--frozen-prob", type=float, default=0.35)
     parser.add_argument("--heuristic-prob", type=float, default=0.25)
     parser.add_argument("--max-turns", type=int, default=100)
+    parser.add_argument("--own-weight", type=float, default=0.04,
+                        help="Reward per step reduced from own shortest path")
+    parser.add_argument("--opponent-weight", type=float, default=0.04,
+                        help="Reward per step added to opponent shortest path")
     args = parser.parse_args()
     train(args.episodes, args.init, args.best, args.last, args.lr, args.seed,
           args.eval_every, args.eval_games, args.frozen_prob,
-          args.heuristic_prob, args.max_turns)
+          args.heuristic_prob, args.max_turns,
+          args.own_weight, args.opponent_weight)
