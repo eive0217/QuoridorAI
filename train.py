@@ -1,113 +1,199 @@
-"""Experimental self-play REINFORCE training (not a guaranteed strong AI).
+"""Stable-ish Mini Quoridor REINFORCE experiment with checkpoint selection.
 
-Usage:
-    python train.py --episodes 3000
-    python train.py --episodes 10000 --save models/mini_quoridor.pth
+Keeps the 84 -> 64 -> 64 -> 57 policy. Uses opponent-distance shaping,
+a mixture of self-play / frozen supervised / heuristic opponents, periodic
+held-out matches, and saves the best evaluated checkpoint.
+
+Example:
+ python train.py --init models/mini_quoridor.pth --episodes 1000
 """
 import argparse
-import os
 import random
 from collections import deque
+from pathlib import Path
 
 import torch
 from torch.distributions import Categorical
 
 from game import GameState, apply_action, shortest_distance
-from neural_net import PolicyNetwork, masked_logits
-from data_collection import canonical_action
 from agents import heuristic_action
+from data_collection import canonical_action
+from neural_net import PolicyNetwork, masked_logits, choose_neural_action
 
 
-def train(episodes: int, save_path: str, learning_rate: float, seed: int, init_path: str = None):
+def play_evaluation(model, games=20, seed=2027, max_turns=100):
+    """Balanced, deterministic-seeded games vs heuristic. Does not change training RNG."""
+    saved_py = random.getstate()
+    saved_torch = torch.get_rng_state()
+    wins = [0, 0]
+    losses = [0, 0]
+    draws = [0, 0]
+    try:
+        random.seed(seed)
+        model.eval()
+        with torch.no_grad():
+            for idx in range(games):
+                side = idx % 2
+                state = GameState()
+                for _ in range(max_turns):
+                    if state.turn == side:
+                        action = choose_neural_action(model, state)
+                    else:
+                        action = heuristic_action(state)
+                    state = apply_action(state, action)
+                    if state.winner is not None:
+                        break
+                if state.winner is None:
+                    draws[side] += 1
+                elif state.winner == side:
+                    wins[side] += 1
+                else:
+                    losses[side] += 1
+    finally:
+        random.setstate(saved_py)
+        torch.set_rng_state(saved_torch)
+        model.train()
+    return {"win": sum(wins), "loss": sum(losses), "draw": sum(draws),
+            "first_wins": wins[0], "second_wins": wins[1],
+            "score": (sum(wins) + 0.5 * sum(draws)) / games}
+
+
+def checkpoint(model, destination):
+    path = Path(destination)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(model.state_dict(), path)
+
+
+def train(episodes, init, best_path, last_path, lr, seed, eval_every, eval_games,
+          frozen_prob, heuristic_prob, max_turns):
+    if frozen_prob < 0 or heuristic_prob < 0 or frozen_prob + heuristic_prob > 1:
+        raise ValueError("Opponent probabilities must be >=0 and sum to <=1")
+    if episodes <= 0 or eval_every <= 0 or eval_games < 2 or max_turns <= 0:
+        raise ValueError("Invalid training/evaluation counts")
+
     random.seed(seed)
     torch.manual_seed(seed)
     model = PolicyNetwork()
-    if init_path:
-        model.load_state_dict(torch.load(init_path, map_location='cpu', weights_only=True))
-        print(f'Continuing reinforcement learning from: {init_path}')
-    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
-    recent_wins = deque(maxlen=100)
-    max_turns = 150  # Draw cap to prevent looping forever
-    model.train()
+    frozen = PolicyNetwork()
+    if init:
+        weights = torch.load(init, map_location="cpu", weights_only=True)
+        model.load_state_dict(weights)
+        frozen.load_state_dict(weights)
+        print(f"Starting from supervised model: {init}", flush=True)
+    else:
+        frozen.load_state_dict(model.state_dict())
+        print("WARNING: no --init; starting from random weights", flush=True)
+    frozen.eval()
+    for param in frozen.parameters():
+        param.requires_grad_(False)
 
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    baseline = play_evaluation(model, games=eval_games)
+    best_score = baseline["score"]
+    checkpoint(model, best_path)
+    print(f"Baseline: {baseline} | best saved: {best_path}", flush=True)
+
+    recent = deque(maxlen=100)
     for episode in range(1, episodes + 1):
+        model.train()
         state = GameState()
         trajectories = {0: [], 1: []}
-        # Randomize player sides by occasional reflection of opening positions
-        if random.random() < 0.5:
-            state.pawns = [(4, random.randrange(5)), (0, random.randrange(5))]
+        # During self-play both sides learn; otherwise only learner side learns.
+        r = random.random()
+        mode = ("frozen" if r < frozen_prob else
+                "heuristic" if r < frozen_prob + heuristic_prob else "self")
+        learner_side = random.randrange(2)
         for _ in range(max_turns):
             who = state.turn
-            before = shortest_distance(state, who)
-            # Mix in heuristic opponent sometimes, for less sparse practice.
-            heuristic_turn = (episode % 4 == 0 and who == 1)
-            if heuristic_turn:
+            own_before = shortest_distance(state, who)
+            foe_before = shortest_distance(state, 1 - who)
+            learner_turn = mode == "self" or who == learner_side
+
+            if not learner_turn and mode == "heuristic":
                 action = heuristic_action(state)
-                logprob, entropy = None, None
+                logprob = entropy = None
+            elif not learner_turn:
+                action = choose_neural_action(frozen, state)
+                logprob = entropy = None
             else:
-                distribution = Categorical(logits=masked_logits(model, state))
-                selection = distribution.sample()
-                action = canonical_action(int(selection.item()), state.turn)
-                logprob = distribution.log_prob(selection)
-                entropy = distribution.entropy()
+                dist = Categorical(logits=masked_logits(model, state))
+                pick = dist.sample()
+                action = canonical_action(int(pick.item()), who)
+                logprob = dist.log_prob(pick)
+                entropy = dist.entropy()
+
             next_state = apply_action(state, action)
-            after = shortest_distance(next_state, who)
-            # Dense route-progress shaping plus terminal win/loss reward.
-            reward = 0.03 * max(-3, min(3, before - after)) - 0.002
-            if next_state.winner is not None:
+            own_after = shortest_distance(next_state, who)
+            foe_after = shortest_distance(next_state, 1 - who)
+
+            # Reward for improving relative shortest-path position.
+            own_gain = own_before - own_after
+            foe_delay = foe_after - foe_before
+            shaping = 0.03 * max(-3, min(3, own_gain + foe_delay))
+            reward = shaping - 0.002
+            if next_state.winner == who:
                 reward += 1.0
             trajectories[who].append((logprob, entropy, reward))
             state = next_state
             if state.winner is not None:
                 break
 
-        winner = state.winner
-        recent_wins.append(-1 if winner is None else winner)
-        losses = []
-        for player, sequence in trajectories.items():
-            if not sequence:
-                continue
-            rewards = [x[2] for x in sequence]
-            if winner is not None and winner != player:
+        recent.append(state.winner)
+        terms = []
+        for player, seq in trajectories.items():
+            rewards = [r for _, _, r in seq]
+            if state.winner is not None and state.winner != player and rewards:
                 rewards[-1] -= 1.0
-            # Discounted rewards across this player's own actions.
-            returns = []
             running = 0.0
+            returns = []
             for reward in reversed(rewards):
                 running = reward + 0.98 * running
                 returns.append(running)
             returns.reverse()
-            for (logprob, entropy, _), ret in zip(sequence, returns):
+            for (logprob, entropy, _), outcome in zip(seq, returns):
                 if logprob is not None:
-                    losses.append((-logprob * ret) - 0.01 * entropy)
-        if losses:
-            loss = torch.stack(losses).sum() / len(losses)
+                    terms.append(-logprob * outcome - 0.01 * entropy)
+        if terms:
+            loss = torch.stack(terms).mean()
             optimizer.zero_grad()
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
 
-        if episode % 100 == 0 or episode == 1:
-            wins0 = sum(w == 0 for w in recent_wins)
-            wins1 = sum(w == 1 for w in recent_wins)
-            draws = sum(w == -1 for w in recent_wins)
-            print(f'Episode {episode}/{episodes} | last {len(recent_wins)}: '
-                  f'P0 {wins0}, P1 {wins1}, draws {draws}')
-        if episode % 1000 == 0:
-            os.makedirs(os.path.dirname(save_path) or '.', exist_ok=True)
-            torch.save(model.state_dict(), save_path)
-    os.makedirs(os.path.dirname(save_path) or '.', exist_ok=True)
-    torch.save(model.state_dict(), save_path)
-    print(f'Saved neural-network weights: {save_path}')
-    print('Note: this is an experimental baseline. Evaluate strength against bots before claiming improvement.')
+        if episode % 100 == 0:
+            print(f"Episode {episode}/{episodes} | recent winner P0:"
+                  f"{sum(w == 0 for w in recent)} P1:"
+                  f"{sum(w == 1 for w in recent)} draws:"
+                  f"{sum(w is None for w in recent)}", flush=True)
+
+        if episode % eval_every == 0 or episode == episodes:
+            evaluation = play_evaluation(model, games=eval_games)
+            print(f"Evaluation at {episode}: {evaluation}", flush=True)
+            if evaluation["score"] > best_score:
+                best_score = evaluation["score"]
+                checkpoint(model, best_path)
+                print(f"NEW BEST: {best_score:.1%} saved to {best_path}", flush=True)
+
+    checkpoint(model, last_path)
+    print(f"Last checkpoint: {last_path}", flush=True)
+    print(f"Best checkpoint: {best_path}; best evaluated score: {best_score:.1%}", flush=True)
+    print("Checkpoint scoring is noisy with small eval samples. Re-evaluate on 100+ games.")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument('--episodes', type=int, default=3000)
-    parser.add_argument('--save', type=str, default='models/mini_quoridor_rl.pth')
-    parser.add_argument('--lr', type=float, default=0.0003)
-    parser.add_argument('--seed', type=int, default=42)
-    parser.add_argument('--init', default=None, help='Optional supervised checkpoint to fine-tune')
+    parser.add_argument("--episodes", type=int, default=1000)
+    parser.add_argument("--init", default="models/mini_quoridor.pth")
+    parser.add_argument("--best", default="models/mini_quoridor_rl_best.pth")
+    parser.add_argument("--last", default="models/mini_quoridor_rl_last.pth")
+    parser.add_argument("--lr", type=float, default=0.0001)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--eval-every", type=int, default=200)
+    parser.add_argument("--eval-games", type=int, default=20)
+    parser.add_argument("--frozen-prob", type=float, default=0.35)
+    parser.add_argument("--heuristic-prob", type=float, default=0.25)
+    parser.add_argument("--max-turns", type=int, default=100)
     args = parser.parse_args()
-    train(args.episodes, args.save, args.lr, args.seed, args.init)
+    train(args.episodes, args.init, args.best, args.last, args.lr, args.seed,
+          args.eval_every, args.eval_games, args.frozen_prob,
+          args.heuristic_prob, args.max_turns)
