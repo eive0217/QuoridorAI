@@ -79,3 +79,28 @@ M = Move; H = Horizontal wall; V = Vertical wall; R = Restart.
 
 Hybrid AI runs automatically:
 AI first = heuristic; AI second = trained RL + lookahead.
+
+
+## Build a Windows version (.exe)
+
+Windows packages must be built **on Windows**. On a Windows PC:
+
+1. Install Python 3.11 or 3.12 (64-bit) and Git or download the project ZIP.
+2. Clone/pull `https://github.com/eive0217/QuoridorAI`.
+3. Copy your **trained weights** from the Mac into
+   `models/mini_quoridor_rl_v3_last.pth` on Windows. The `.pth` is gitignored
+   and will not download with a Git clone.
+4. In File Explorer, double-click `build_windows.bat` (or run it
+   from a Command Prompt opened in the project folder). It installs
+   the dependencies, builds the Windows app, and packages the ZIP.
+5. Verify that `dist/MiniQuoridor/MiniQuoridor.exe` runs on Windows,
+   including playing both first and second. The complete
+   `dist/MiniQuoridor` directory must be kept together.
+6. Upload `dist/MiniQuoridor-Windows.zip` to itch.io alongside the
+   Mac ZIP. Mark it as **Windows** in the upload settings.
+
+The Windows ZIP contains the EXE and required bundled files. Upload
+the **ZIP**, not the EXE alone. Test before submitting. Windows
+SmartScreen may warn about unsigned apps; signing is needed for
+trusted general distribution. The AI retains the original trained
+weights (no retraining necessary).
