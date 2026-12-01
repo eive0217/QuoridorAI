@@ -157,6 +157,8 @@ def main():
     human_side = 0  # P0 moves first (blue); P1 moves second (red).
 
     status = "YOUR TURN - SELECT A MOVE OR WALL"
+    AI_DELAY_MS = 2000
+    ai_move_at = None  # Pygame tick deadline after a human action.
 
     # --------------------
     # TEXT
@@ -195,12 +197,13 @@ def main():
 
     def reset():
 
-        nonlocal state, wall_mode, status, saved_this_game
+        nonlocal state, wall_mode, status, saved_this_game, ai_move_at
 
         recorder.discard()  # R/AI switch discards unfinished games
         saved_this_game = False
         state = GameState()
         wall_mode = False
+        ai_move_at = None  # Cancel any previously scheduled AI turn.
 
         status = ("YOUR TURN - SELECT A MOVE OR WALL" if human_side == 0
                   else "AI IS MOVING FIRST")
@@ -341,6 +344,9 @@ def main():
                             and completed_count() < DATA_TARGET):
                         recorder.record(state, action)  # BEFORE the state changes
                     state = apply_action(state, action)
+                    if state.winner is None:
+                        ai_move_at = pygame.time.get_ticks() + AI_DELAY_MS
+                        status = "AI IS THINKING..."
 
         # --------------------
         # AI TURN
@@ -349,6 +355,7 @@ def main():
         if (
             state.turn != human_side
             and state.winner is None
+            and (ai_move_at is None or pygame.time.get_ticks() >= ai_move_at)
         ):
 
             if state.turn == 0:
@@ -372,6 +379,7 @@ def main():
                 action = heuristic_action(state)
 
             state = apply_action(state, action)
+            ai_move_at = None
 
             status = "YOUR TURN - SELECT A MOVE OR WALL"
 
