@@ -9,11 +9,6 @@ from game import (
 from agents import heuristic_action
 from data_collection import HumanGameRecorder, completed_count
 
-
-# --------------------
-# WINDOW
-# --------------------
-
 WIDTH = HEIGHT = 600
 CELL = 56
 GAP = 8
